@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 
@@ -68,12 +69,27 @@ class UserController extends Controller
         abort_unless($this->_groupRepository->isSystemAdmin($request->user()), 403);
 
         $userId = $request->route('id');
-        $userDetails = $request->only([
-            'name',
-            'phone_number',
-            'group',
-            'password'
+        // O dashboard envia "name" e "phone_number"; a tabela usa first_name/last_name/primary_phone.
+        $validated = $request->validate([
+            'name' => 'sometimes|string|max:200',
+            'first_name' => 'sometimes|string|max:100',
+            'last_name' => 'sometimes|string|max:100',
+            'phone_number' => 'sometimes|string|unique:users,primary_phone,' . $userId . ',id',
+            'pin' => 'sometimes|string|min:4',
         ]);
+
+        $userDetails = array_intersect_key($validated, array_flip(['first_name', 'last_name']));
+        if (isset($validated['name'])) {
+            $parts = preg_split('/\s+/', trim($validated['name']), 2);
+            $userDetails['first_name'] = $parts[0];
+            $userDetails['last_name'] = $parts[1] ?? '';
+        }
+        if (isset($validated['phone_number'])) {
+            $userDetails['primary_phone'] = $validated['phone_number'];
+        }
+        if (isset($validated['pin'])) {
+            $userDetails['pin'] = Hash::make($validated['pin']);
+        }
 
         return response()->json([
             'data' => $this->_userRepository->updateUser($userId, $userDetails)
@@ -117,10 +133,16 @@ class UserController extends Controller
         
             parent::setResponse($this->_userRepository->loginUser(UserData::fromArray($validated)));
 
+            $status = match (true) {
+                parent::getResponse()->success => 201,
+                parent::getResponse()->message === __('auth.failed') => 401,
+                default => 500,
+            };
+
             return ApiResponse::send(
-                success: parent::getResponse()->success, 
-                message: parent::getResponse()->message, 
-                status: parent::getResponse()->success ? 201 : 500, 
+                success: parent::getResponse()->success,
+                message: parent::getResponse()->message,
+                status: $status,
                 data: parent::getResponse()->data
             );
 

@@ -74,9 +74,25 @@ class PaymentController extends Controller
             unset($paymentDetails['payment_date']);
         }
 
+        $remaining = $this->loanRepository->getRemainingAmount($loan->id);
+        if ((float) $paymentDetails['amount'] > $remaining + 0.005) {
+            return $this->unprocessable('O valor excede o montante em dívida (' . number_format(max($remaining, 0), 2, '.', '') . ').');
+        }
+
+        $payment = $this->paymentRepository->createPayment($paymentDetails);
+        if ($payment === null) {
+            $info = $this->paymentRepository->getRemaingPaymentByLoan($loan->id);
+
+            return $this->unprocessable($info === null
+                ? 'O empréstimo não tem uma taxa de juro válida.'
+                : 'O juro mínimo para este pagamento é ' . number_format($info['next_interest'], 2, '.', '') . '.');
+        }
+
+        $this->loanRepository->syncLoanStatus($loan->id);
+
         return response()->json(
             [
-                'data' => $this->paymentRepository->createPayment($paymentDetails)
+                'data' => $payment
             ],
             Response::HTTP_CREATED
         );
@@ -118,19 +134,38 @@ class PaymentController extends Controller
             );
         }
 
+        $targetLoanId = $loanDetails['loan_id'] ?? $payment->loan_id;
+        $available = $this->loanRepository->getRemainingAmount($targetLoanId)
+            + ($targetLoanId === $payment->loan_id ? (float) $payment->amount : 0);
+        if ((float) ($loanDetails['amount'] ?? $payment->amount) > $available + 0.005) {
+            return $this->unprocessable('O valor excede o montante em dívida (' . number_format(max($available, 0), 2, '.', '') . ').');
+        }
+
+        $updated = $this->paymentRepository->updatePayment($paymentId, $loanDetails);
+        $this->loanRepository->syncLoanStatus($payment->loan_id);
+        if ($targetLoanId !== $payment->loan_id) {
+            $this->loanRepository->syncLoanStatus($targetLoanId);
+        }
+
         return response()->json([
-            'data' => $this->paymentRepository->updatePayment($paymentId, $loanDetails)
+            'data' => $updated
         ]);
     }
 
-    public function destroy(Request $request): JsonResponse 
+    public function destroy(Request $request): JsonResponse
     {
         $paymentId = $request->route('id');
         $payment = $this->paymentRepository->getPaymentById($paymentId);
         abort_unless($this->groupRepository->canManageGroup($request->user(), $payment->group_id), 403);
         $this->paymentRepository->deletePayment($paymentId);
+        $this->loanRepository->syncLoanStatus($payment->loan_id);
 
         return response()->json(null, Response::HTTP_NO_CONTENT);
+    }
+
+    private function unprocessable(string $message): JsonResponse
+    {
+        return response()->json(['message' => $message], Response::HTTP_UNPROCESSABLE_ENTITY);
     }
 
     public function total(Request $request): JsonResponse 

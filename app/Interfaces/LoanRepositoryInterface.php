@@ -18,6 +18,6 @@ interface LoanRepositoryInterface
     public function calculateTotalAmount(float $amount, float $interestRate): float;
     public function getRemainingAmount(string $loanId): float;
     public function canAcceptPayment(string $loanId, float $amount): bool;
-    public function updateLoanStatusIfPaid(string $loanId): void;
+    public function syncLoanStatus(string $loanId): void;
     
 }

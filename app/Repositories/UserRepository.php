@@ -215,12 +215,11 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
                     ->where("primary_phone", $username)
                     ->first();
 
-        $token = $user->createToken("auth_token");
-        $accessToken = $user->tokens()->latest()->first();
-        $accessToken->expires_at = Carbon::now()->addMinutes(5);
-        $accessToken->save();
-
-        return $token;
+        return $user->createToken(
+            "auth_token",
+            ['*'],
+            Carbon::now()->addMinutes((int) config('sanctum.token_ttl_minutes'))
+        );
     }
 
     public function deleteAccessToken(PersonalAccessToken $token)

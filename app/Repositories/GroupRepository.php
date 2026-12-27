@@ -24,7 +24,22 @@ class GroupRepository extends BaseRepository implements GroupRepositoryInterface
             return Group::all();
         }
 
-        return $this->manageableGroupsQuery($user)->get();
+        return $this->visibleGroupsQuery($user)->get();
+    }
+
+    /**
+     * Leitura: grupos que o utilizador gere ou dos quais e membro activo.
+     * Para operacoes de escrita usar getAccessibleGroupById.
+     */
+    public function getVisibleGroupById($groupId, User $user)
+    {
+        if ($this->hasAdminRole($user)) {
+            return Group::findOrFail($groupId);
+        }
+
+        return $this->visibleGroupsQuery($user)
+            ->where('groups.id', $groupId)
+            ->firstOrFail();
     }
 
     public function getAccessibleGroupById($groupId, User $user)
@@ -120,7 +135,22 @@ class GroupRepository extends BaseRepository implements GroupRepositoryInterface
             });
     }
 
-    public function deleteGroup($GroupId) 
+    private function visibleGroupsQuery(User $user): Builder
+    {
+        return Group::query()
+            ->where(function (Builder $query) use ($user) {
+                $query->where('groups.owner_id', $user->id)
+                    ->orWhereExists(function ($subquery) use ($user) {
+                        $subquery->selectRaw('1')
+                            ->from('group_users')
+                            ->whereColumn('group_users.group_id', 'groups.id')
+                            ->where('group_users.user_id', $user->id)
+                            ->where('group_users.status', Status::ACTIVE->value);
+                    });
+            });
+    }
+
+    public function deleteGroup($GroupId)
     {
         Group::destroy($GroupId);
     }

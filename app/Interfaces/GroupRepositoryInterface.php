@@ -8,6 +8,7 @@ use App\Models\User;
 interface GroupRepositoryInterface 
 {
     public function getGroupsForUser(User $user);
+    public function getVisibleGroupById($groupId, User $user);
     public function getAccessibleGroupById($groupId, User $user);
     public function getAccessibleGroupIds(User $user): array;
     public function isSystemAdmin(User $user): bool;

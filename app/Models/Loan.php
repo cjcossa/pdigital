@@ -10,6 +10,10 @@ use Carbon\Carbon;
 class Loan extends Model
 {
     use HasFactory;
+
+    protected $keyType = 'string';
+    public $incrementing = false;
+
     // protected $fillable = [
     //     'user_id',
     //     'group_id',

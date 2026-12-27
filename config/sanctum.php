@@ -17,7 +17,7 @@ return [
 
     'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
         '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
+        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,10.150.98.155,::1',
         Sanctum::currentApplicationUrlWithPort()
     ))),
 
@@ -47,6 +47,13 @@ return [
     */
 
     'expiration' => null,
+
+    /*
+    | Validade (minutos) dos tokens emitidos no login (users.auth).
+    | Verificada pelo middleware checkTokenExpiry.
+    */
+
+    'token_ttl_minutes' => env('SANCTUM_TOKEN_TTL_MINUTES', 480),
 
     /*
     |--------------------------------------------------------------------------

@@ -31,7 +31,7 @@ class GroupController extends Controller
     public function show(Request $request): JsonResponse
     {
         return response()->json([
-            'data' => $this->_groupRepository->getAccessibleGroupById(
+            'data' => $this->_groupRepository->getVisibleGroupById(
                 $request->route('id'),
                 $request->user()
             )

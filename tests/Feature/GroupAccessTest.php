@@ -198,6 +198,62 @@ class GroupAccessTest extends TestCase
             ->assertJsonPath('data.0.user_id', $member->id);
     }
 
+    public function test_member_sees_groups_and_cycles_they_belong_to(): void
+    {
+        $owner = $this->createUser();
+        $group = $this->createGroup($owner);
+        $otherGroup = $this->createGroup($owner);
+        $cycleId = $this->createGroupCycle($group, $owner);
+        $this->createGroupCycle($otherGroup, $owner);
+        $member = $this->createUser();
+        $this->assignRoleToGroupMember($member, $group, $cycleId, $owner, 'member');
+
+        $this->actingAs($member, 'sanctum')
+            ->getJson('/api/groups')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $group->id);
+
+        $this->actingAs($member, 'sanctum')
+            ->getJson("/api/groups/{$group->id}/cycles")
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->actingAs($member, 'sanctum')
+            ->getJson("/api/groups/{$otherGroup->id}/cycles")
+            ->assertNotFound();
+
+        $this->actingAs($member, 'sanctum')
+            ->putJson("/api/groups/{$group->id}", ['name' => 'Alterado'])
+            ->assertNotFound();
+    }
+
+    public function test_member_can_request_to_join_a_group_by_join_code(): void
+    {
+        $owner = $this->createUser();
+        $group = $this->createGroup($owner);
+        $this->createGroupCycle($group, $owner);
+        $member = $this->createUser();
+        Role::firstOrCreate(
+            ['name' => 'member'],
+            ['description' => 'member', 'status' => Status::ACTIVE->value, 'trace_id' => $owner->id]
+        );
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson('/api/user.requests.create', ['jcod' => strtolower($group->join_code)])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('user_join_requests', [
+            'group_id' => $group->id,
+            'user_id' => $member->id,
+        ]);
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson('/api/user.requests.create', ['jcod' => 'NAOEXIST'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Código de grupo inválido.');
+    }
+
     private function createUser(): User
     {
         $id = (string) Str::uuid();

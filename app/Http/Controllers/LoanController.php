@@ -9,8 +9,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
-class LoanController extends Controller 
+use Illuminate\Validation\Rule;
+
+class LoanController extends Controller
 {
+    // 0 = pago, 1 = por pagar, 2 = pagamento em processamento (App\Consts\State)
+    // A regra "in" compara como texto, por isso aceita 1 e "1".
+    private const LOAN_STATUSES = ['0', '1', '2'];
+
     private LoanRepositoryInterface $loanRepository;
     private PaymentRepositoryInterface $paymentRepository;
     private GroupRepositoryInterface $groupRepository;
@@ -50,15 +56,22 @@ class LoanController extends Controller
             'phone_number' => 'required|string',
             'type' => 'required|string',
             'payment_date' => 'required|date',
-            'status' => 'required|string',
+            'status' => ['required', Rule::in(self::LOAN_STATUSES)],
             'transaction_reference' => 'nullable|string',
             'description' => 'nullable|string',
         ]);
         abort_unless($this->groupRepository->canManageGroup($request->user(), $loanDetails['group_id']), 403);
         $this->assertGroupMember($loanDetails['user_id'], $loanDetails['group_id']);
+        $loanDetails['status'] = (string) $loanDetails['status'];
         $loanDetails['trace_id'] = $request->user()->id;
 
         $loan = $this->loanRepository->createLoan($loanDetails);
+
+        if ($loan === null) {
+            return response()->json([
+                'message' => 'O membro não é elegível: tem um empréstimo por pagar ou o valor excede o dobro das suas poupanças.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         return response()->json(
             [
@@ -66,17 +79,6 @@ class LoanController extends Controller
             ],
             Response::HTTP_CREATED
         );
-
-
-
-        // return response()->json(
-        //     [
-        //         'data' => $this->loanRepository->createLoan($loanDetails)
-        //     ],
-        //     Response::HTTP_CREATED
-        // );
-
-
     }
 //new things
 //Simulacao de alguns metodos
@@ -118,27 +120,6 @@ public function remainingAmount(string $loanId)
 }
 
 
-public function pay(Request $request, $loanId)
-{
-     $request->validate([
-         'amount' => 'required|numeric|min:1',
-     ]);
-
-    if (!$this->loanRepository->canAcceptPayment($loanId, $request->amount)) {
-        return response()->json(['error' => 'Pagamento excede o valor em dívida'], 422);
-    }
-
-    $this->paymentRepository->createPayment($loanId, $request->amount);
-
-    $this->loanRepository->updateLoanStatusIfPaid($loanId);
-
-    return response()->json(['message' => 'Pagamento registado com sucesso']);
-}
-
-////////////////
-
-
-
     public function show(Request $request): JsonResponse 
     {
         $loanId = $request->route('id');
@@ -153,17 +134,29 @@ public function pay(Request $request, $loanId)
         $loanId = $request->route('id');
         $loan = $this->loanRepository->getLoanById($loanId);
         abort_unless($this->groupRepository->canManageGroup($request->user(), $loan->group_id), 403);
+
+        // O dashboard envia "guarantor" e "loan_date".
+        if ($request->has('guarantor') && ! $request->has('guarantor_id')) {
+            $request->merge(['guarantor_id' => $request->input('guarantor')]);
+        }
+        if ($request->filled('loan_date') && ! $request->has('payment_date')) {
+            $request->merge(['payment_date' => $request->input('loan_date')]);
+        }
+
         $loanDetails = $request->validate([
             'user_id' => 'sometimes|uuid|exists:users,id',
             'amount' => 'sometimes|numeric|min:1',
             'guarantor_id' => 'sometimes|nullable|uuid|exists:users,id',
             'payment_date' => 'sometimes|date',
-            'status' => 'sometimes|string',
+            'status' => ['sometimes', Rule::in(self::LOAN_STATUSES)],
             'description' => 'sometimes|nullable|string',
             'type' => 'sometimes|string',
         ]);
         if (isset($loanDetails['user_id'])) {
             $this->assertGroupMember($loanDetails['user_id'], $loan->group_id);
+        }
+        if (isset($loanDetails['status'])) {
+            $loanDetails['status'] = (string) $loanDetails['status'];
         }
 
         return response()->json([

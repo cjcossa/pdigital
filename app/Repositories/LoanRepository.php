@@ -200,14 +200,19 @@ class LoanRepository implements LoanRepositoryInterface
         return $amount <= $this->getRemainingAmount($loanId);
     }
 
-    public function updateLoanStatusIfPaid(string $loanId): void
+    /**
+     * Mantem o estado do emprestimo coerente com os pagamentos:
+     * pago quando o capital esta liquidado, reaberto se um pagamento for removido.
+     */
+    public function syncLoanStatus(string $loanId): void
     {
+        $loan = $this->getLoanById($loanId);
         $remaining = $this->getRemainingAmount($loanId);
 
-        if ($remaining <= 0) {
-            $this->updateLoan($loanId, [
-                'status' => (string) State::L_PDSTUS
-            ]);
+        if ($remaining <= 0 && (string) $loan->status !== (string) State::L_PDSTUS) {
+            $loan->update(['status' => (string) State::L_PDSTUS]);
+        } elseif ($remaining > 0 && (string) $loan->status === (string) State::L_PDSTUS) {
+            $loan->update(['status' => (string) State::L_NPSTUS]);
         }
     }
 

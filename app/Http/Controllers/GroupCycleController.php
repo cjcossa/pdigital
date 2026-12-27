@@ -31,7 +31,7 @@ class GroupCycleController extends Controller
 
     public function index(string $groupId, Request $request): JsonResponse
     {
-        $this->_groupRepository->getAccessibleGroupById($groupId, $request->user());
+        $this->_groupRepository->getVisibleGroupById($groupId, $request->user());
 
         return response()->json([
             'data' => $this->_groupCycleRepository->getGroupCycles($groupId)
