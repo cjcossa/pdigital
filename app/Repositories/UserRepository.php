@@ -154,24 +154,34 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
     public function getUsersToSaving()
     {
         $user = Auth::user();
-        $query = User::query()
-                    ->join('group_users', 'group_users.user_id', '=', 'users.id')
-                    ->where('group_users.status', Status::ACTIVE->value);
-
         if ($user === null) {
-            $query->whereRaw('1 = 0');
-        } elseif (app(GroupRepositoryInterface::class)->isSystemAdmin($user)) {
-            // Administrators can select members from any group.
-        } elseif (app(GroupRepositoryInterface::class)->isGroupManager($user)) {
-            $query->whereIn(
-                'group_users.group_id',
-                app(GroupRepositoryInterface::class)->getAccessibleGroupIds($user)
-            );
-        } else {
+            return collect();
+        }
+
+        $groupRepository = app(GroupRepositoryInterface::class);
+        $groupIds = null;
+        if (! $groupRepository->isSystemAdmin($user) && $groupRepository->isGroupManager($user)) {
+            $groupIds = $groupRepository->getAccessibleGroupIds($user);
+        }
+
+        // EXISTS em vez de JOIN + DISTINCT: o PostgreSQL não compara colunas json
+        // (phones, doc_details, beneficiaries) num SELECT DISTINCT.
+        $query = User::query()->whereExists(function ($membership) use ($groupIds) {
+            $membership->selectRaw('1')
+                ->from('group_users')
+                ->whereColumn('group_users.user_id', 'users.id')
+                ->where('group_users.status', Status::ACTIVE->value);
+
+            if ($groupIds !== null) {
+                $membership->whereIn('group_users.group_id', $groupIds);
+            }
+        });
+
+        if (! $groupRepository->isSystemAdmin($user) && ! $groupRepository->isGroupManager($user)) {
             $query->where('users.id', $user->id);
         }
 
-        return $query->distinct()->get(['users.*']);
+        return $query->get();
     }
 
     public function loginUser(UserData $userData)

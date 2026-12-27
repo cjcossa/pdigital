@@ -225,6 +225,51 @@ class LoanPaymentFlowTest extends TestCase
         ]);
     }
 
+    public function test_users_for_saving_are_listed_once_and_scoped(): void
+    {
+        $this->joinMember();
+        $otherOwner = $this->createUser('840000004');
+        $otherGroup = Group::create([
+            'name' => 'Outro grupo',
+            'join_code' => 'WXYZ9876',
+            'owner_id' => $otherOwner->id,
+            'status' => Status::ACTIVE->value,
+        ]);
+        $otherCycleId = (string) Str::uuid();
+        DB::table('group_cycles')->insert([
+            'id' => $otherCycleId, 'group_id' => $otherGroup->id, 'trace_id' => $otherOwner->id,
+            'contribution_amount' => 100, 'status' => Status::ACTIVE->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('group_users')->insert([
+            'id' => (string) Str::uuid(),
+            'user_id' => $this->member->id,
+            'group_id' => $otherGroup->id,
+            'role_id' => $this->role('member', $otherOwner)->id,
+            'group_cycle_id' => $otherCycleId,
+            'trace_id' => $otherOwner->id,
+            'status' => Status::ACTIVE->value,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Membro de dois grupos aparece uma única vez.
+        $ids = $this->actingAs($this->admin, 'sanctum')->getJson('/api/users.savings')->assertOk()->json('data.*.id');
+        $this->assertSame([$this->member->id], $ids);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/users.savings')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->member->id);
+
+        $this->actingAs($this->member, 'sanctum')
+            ->getJson('/api/users.savings')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->member->id);
+    }
+
     private function createUser(string $phone): User
     {
         $id = (string) Str::uuid();
